@@ -1,0 +1,19 @@
+# Build artifacts; retain the directory skeleton.
+/bin/*
+!/bin/.gitkeep
+/build/**
+!/build/**/
+!/build/**/.gitkeep
+
+# Local datasets, generated results, and temporary files.
+/data_in/*
+!/data_in/.gitkeep
+/data_out/*
+!/data_out/.gitkeep
+/tmp/*
+!/tmp/.gitkeep
+
+# Local agent/account configuration.
+/.agents/
+/.aws/
+/.codex/

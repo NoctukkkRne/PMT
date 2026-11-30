@@ -1,0 +1,95 @@
+#pragma once
+
+#include <array>
+
+// Edit these values and run make to apply them to Analysis and CalRatio_*.
+// Timing windows are [low, high) sample offsets from the ch0 trigger.
+// The current acquisition has one sample per ns.
+namespace parameters {
+struct TimeWindow {
+  int low;
+  int high;
+};
+
+// Waveform layout and amplitude cuts (ADC counts).
+inline constexpr int kWaveformSamples = 1029;
+inline constexpr double kBaselineThreshold = 3.0;
+inline constexpr double kPulseThreshold = 5.0;
+inline constexpr double kTriggerThreshold = 10.0;
+inline constexpr double kTimingFraction = 0.10;
+
+// Baseline regions relative to the test-channel pulse minimum.
+inline constexpr TimeWindow kBaselineBefore{-200, -10};
+inline constexpr TimeWindow kBaselineAfter{100, 200};
+inline constexpr int kBaselineExclusionRadius = 10;
+inline constexpr int kTriggerBaselineSamples = 150;
+
+// Test-channel search windows, including the extra space for sidebands.
+// Array order: ch1, ch2. Analysis CLI Tmin/Tmax override these defaults.
+inline constexpr std::array<TimeWindow, 2> kChannelWindows{{
+    {185, 225},
+    {110, 150},
+}};
+
+// Measurement positions in degrees. Directory names are padded to three digits.
+// Add, remove, or reorder angles here; the measurement loop follows this array.
+inline constexpr std::array kPhiAngles{0, 45, 90, 135, 180, 225, 270, 315};
+
+// Gaussian fit and integer-rounded signal/background windows.
+inline constexpr double kFitHalfWidth = 15.0;
+inline constexpr double kInitialFitSigma = 3.0;
+inline constexpr double kSignalSigma = 5.0;
+inline constexpr double kBackgroundSigma = 8.0;
+inline constexpr int kDelayHistogramBins = 350;
+inline constexpr int kDelayHistogramLow = -50;
+inline constexpr int kDelayHistogramHigh = 300;
+
+// Diagnostic plot ranges (ns) and fractions of the y-axis range.
+inline constexpr double kPlotTimePadding = 5.0;
+inline constexpr double kPlotPeakFraction = 0.80;
+inline constexpr double kWindowMarkerFraction = 0.20;
+inline constexpr int kGaussianPlotPoints = 2000;
+inline constexpr double kGroupLabelX = 0.70;
+inline constexpr double kGroupLabelY = 0.40;
+inline constexpr double kGroupLabelTextSize = 0.048;
+
+static_assert(kTriggerBaselineSamples > 0 &&
+              kTriggerBaselineSamples <= kWaveformSamples);
+static_assert(kBaselineBefore.low < kBaselineBefore.high &&
+              kBaselineBefore.high <= 0 && kBaselineAfter.low >= 0 &&
+              kBaselineAfter.low < kBaselineAfter.high);
+static_assert(kBaselineExclusionRadius >= 0);
+static_assert(kTimingFraction > 0.0 && kTimingFraction < 1.0);
+static_assert(kChannelWindows[0].low < kChannelWindows[0].high &&
+              kChannelWindows[1].low < kChannelWindows[1].high);
+static_assert(kSignalSigma > 0.0 && kBackgroundSigma > kSignalSigma);
+static_assert(kFitHalfWidth > 0.0 && kInitialFitSigma > 0.0);
+static_assert(kDelayHistogramBins ==
+              kDelayHistogramHigh - kDelayHistogramLow,
+              "Delay histogram bins must have integer, one-ns edges");
+static_assert(kPlotTimePadding >= 0.0 && kPlotPeakFraction > 0.0 &&
+              kPlotPeakFraction <= 1.0 && kWindowMarkerFraction > 0.0 &&
+              kWindowMarkerFraction <= 1.0);
+static_assert(kGaussianPlotPoints >= 2);
+static_assert(kGroupLabelX >= 0.0 && kGroupLabelX <= 1.0 &&
+              kGroupLabelY >= 0.0 && kGroupLabelY <= 1.0 &&
+              kGroupLabelTextSize > 0.0);
+constexpr bool validPhiAngles() {
+  if (kPhiAngles.empty()) {
+    return false;
+  }
+  for (unsigned i = 0; i < kPhiAngles.size(); ++i) {
+    if (kPhiAngles[i] < 0 || kPhiAngles[i] >= 360) {
+      return false;
+    }
+    for (unsigned j = 0; j < i; ++j) {
+      if (kPhiAngles[i] == kPhiAngles[j]) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+static_assert(validPhiAngles(),
+              "Phi angles must be unique and within [0, 360)");
+} // namespace parameters
