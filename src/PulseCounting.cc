@@ -186,8 +186,8 @@ void drawWindow(TH1D &histogram, TF1 &gaussian,
   legend.SetBorderSize(0);
   legend.SetFillStyle(0);
   legend.SetFillColor(0);
-  legend.AddEntry(&left, "Signal window", "l");
-  legend.AddEntry(&outerLeft, "Background window", "l");
+  legend.AddEntry(&left, "Sig. window", "l");
+  legend.AddEntry(&outerLeft, "Bkg. window", "l");
   legend.AddEntry(&gaussian, "Gaussian fit", "l");
   legend.Draw();
 
@@ -198,15 +198,16 @@ void drawWindow(TH1D &histogram, TF1 &gaussian,
   text.SetFillColor(0);
   text.SetBorderSize(0);
   text.SetTextAlign(12);
-  text.AddText(Form("Signal window = [%d, %d)", low, high));
-  text.AddText(Form("Background window = [%d, %d), [%d, %d)",
+  text.AddText(Form("Sig. window = [%d, %d)", low, high));
+  text.AddText(Form("Bkg. window = [%d, %d), [%d, %d)",
                     result.backgroundLow, low, high, result.backgroundHigh));
   const int signalWidth = high - low;
-  // Display rounded counts; retain the full precision in ROOT/CSV and ratios.
-  text.AddText(Form("Count = %.0f (%d ns)", result.count, signalWidth));
+  // Show observed counts in each window; subtraction is applied in the ratios.
+  text.AddText(Form("Count in Sig. window = %lld (%d ns)", result.rawCount,
+                    signalWidth));
   const int backgroundWidth = low - result.backgroundLow +
                               result.backgroundHigh - high;
-  text.AddText(Form("Background = %lld (%d ns)", result.sidebandCount,
+  text.AddText(Form("Count in Bkg. window = %lld (%d ns)", result.sidebandCount,
                     backgroundWidth));
   text.AddText(Form("Laser events = %lld", events));
   const double fraction = events > 0 ? result.count / events : 0.0;

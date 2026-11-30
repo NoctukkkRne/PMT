@@ -28,7 +28,7 @@ inline constexpr int kTriggerBaselineSamples = 150;
 // Array order: ch1, ch2. Analysis CLI Tmin/Tmax override these defaults.
 inline constexpr std::array<TimeWindow, 2> kChannelWindows{{
     {185, 225},
-    {110, 150},
+    {100, 150},
 }};
 
 // Measurement positions in degrees. Directory names are padded to three digits.
