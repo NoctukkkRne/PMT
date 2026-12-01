@@ -78,3 +78,27 @@ plot settings. The current acquisition uses 1 ns per sample.
 
 Build artifacts, input/output data, and temporary files are ignored by Git.
 Tracked `.gitkeep` files preserve the project directories in a fresh checkout.
+
+## Relative PDE map
+
+Set `CaliPath` and `MeasPath` near the top of `macro/DrawPDE.cc`. Paths are
+relative to the project root; absolute paths also work. Then run:
+
+```bash
+cd macro
+root DrawPDE.cc
+```
+
+The macro applies `R = measurement RelativeRatio / calibration RelativeRatio`
+for each matching PMT, then plots `100 * (R / mean(R) - 1)` in percent. The mean
+weights every recorded measurement point equally, including the phi samples at
+the pole. Input ratios already use background-subtracted counts.
+
+The circular map uses `theta = 100 - 10 * PMT` degrees and radius `theta / 90`:
+PMT01 is at 90 degrees, PMT09 at 10 degrees, and PMT10 at 0 degrees.
+Theta labels sit in the middle of each band. Phi starts at the right and increases
+counterclockwise. Colored sectors represent sampled positions without
+interpolation; gray marks missing measurements. The plot uses `jinpingStyle`.
+
+The macro opens an interactive ROOT canvas and does not save files. The example
+measurement is duplicated test data; its map demonstrates the plotting procedure.
