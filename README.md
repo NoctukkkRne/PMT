@@ -100,5 +100,8 @@ Theta labels sit in the middle of each band. Phi starts at the right and increas
 counterclockwise. Colored sectors represent sampled positions without
 interpolation; gray marks missing measurements. The plot uses `jinpingStyle`.
 
-The macro opens an interactive ROOT canvas and does not save files. The example
+The macro opens the circular map and a second canvas with one deviation curve
+per phi angle across PMT01–PMT10. Both use the same global mean normalization
+and the fractional deviation limits set near the top of the macro.
+The macro does not save files. The example
 measurement is duplicated test data; its map demonstrates the plotting procedure.

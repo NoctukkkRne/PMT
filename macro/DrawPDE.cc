@@ -5,6 +5,7 @@ const char *MeasPath = "data_out/Meas_20261111/CalRatio.root";
 
 // Color scale: -0.08 to 0.08 displays -8% to +8%.
 const double DeviationMin = -0.08, DeviationMax = 0.08;
+const double PhiXOffset = 0.05; // Spacing between phi curves at each PMT.
 
 void DrawPDE() {
   const auto project = std::filesystem::absolute(__FILE__).parent_path().parent_path();
@@ -109,4 +110,36 @@ void DrawPDE() {
     label.DrawLatex(1.09 * std::cos(a), 1.09 * std::sin(a), Form("%d#circ", phi));
   }
   canvas->Modified(); canvas->Update();
+
+  auto *lines = new TCanvas("pde_phi_canvas", "PDE by phi", 1100, 750);
+  lines->SetLeftMargin(.14); lines->SetRightMargin(.25);
+  lines->SetBottomMargin(.15); lines->SetTopMargin(.08);
+  auto *curves = new TMultiGraph("pde_phi_curves", ";Channel Id;Relative deviation [%]");
+  curves->SetBit(TObject::kCanDelete);
+  auto *legend = new TLegend(.77, .40, .98, .90);
+  legend->SetBit(TObject::kCanDelete);
+  legend->SetBorderSize(0); legend->SetFillStyle(0); legend->SetTextSize(.030);
+  const int colors[] = {kBlack, kRed + 1, kBlue + 1, kGreen + 2,
+                        kMagenta + 1, kOrange + 7, kCyan + 2, kViolet + 1};
+  for (int i = 0; i < int(phis.size()); ++i) {
+    std::map<int, double> values;
+    for (const auto &p : points)
+      if (p.phi == phis[i]) values[p.pmt] = 100 * (p.ratio / mean - 1);
+    auto *graph = new TGraph();
+    graph->SetName(Form("pde_phi_%03d", phis[i]));
+    for (const auto &value : values)
+      graph->SetPoint(graph->GetN(), value.first + (i - (phis.size() - 1) / 2.) * PhiXOffset,
+                      value.second);
+    graph->SetLineColor(colors[i % 8]); graph->SetMarkerColor(colors[i % 8]);
+    graph->SetLineWidth(2); graph->SetLineStyle(1 + i / 4);
+    graph->SetMarkerStyle(20 + i % 10); graph->SetMarkerSize(1.1);
+    curves->Add(graph, "P");
+    legend->AddEntry(graph, Form("#phi = %03d#circ", phis[i]), "p");
+  }
+  curves->SetMinimum(100 * DeviationMin); curves->SetMaximum(100 * DeviationMax);
+  curves->Draw("A");
+  curves->GetXaxis()->SetLimits(.5, 10.5);
+  curves->GetXaxis()->SetNdivisions(10);
+  legend->Draw();
+  lines->Modified(); lines->Update();
 }
