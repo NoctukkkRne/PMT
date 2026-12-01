@@ -287,8 +287,15 @@ ChannelResult countWindow(const std::vector<double> &delays,
   const double peak = histogram.GetBinCenter(histogram.GetMaximumBin());
   TF1 gaussian((name + "_fit").c_str(), "gaus",
                peak - cfg::kFitHalfWidth, peak + cfg::kFitHalfWidth);
-  gaussian.SetParameters(histogram.GetMaximum(), peak, cfg::kInitialFitSigma);
-  const TFitResultPtr fit = histogram.Fit(&gaussian, "Q0RNS");
+  const double peakHeight = histogram.GetMaximum();
+  gaussian.SetParameters(peakHeight, peak, cfg::kInitialFitSigma);
+  gaussian.SetParLimits(0, cfg::kFitAmplitudeMinFactor * peakHeight,
+                        cfg::kFitAmplitudeMaxFactor * peakHeight);
+  gaussian.SetParLimits(1, peak - cfg::kFitMeanHalfWidth,
+                        peak + cfg::kFitMeanHalfWidth);
+  gaussian.SetParLimits(2, cfg::kFitSigmaMin, cfg::kFitSigmaMax);
+  // B preserves the explicit parameters and bounds for ROOT's predefined gaus.
+  const TFitResultPtr fit = histogram.Fit(&gaussian, "BQ0RNS");
   ChannelResult result;
   result.mean = gaussian.GetParameter(1);
   result.sigma = std::abs(gaussian.GetParameter(2));

@@ -37,7 +37,11 @@ inline constexpr std::array kPhiAngles{0, 45, 90, 135, 180, 225, 270, 315};
 
 // Gaussian fit and integer-rounded signal/background windows.
 inline constexpr double kFitHalfWidth = 15.0;
-inline constexpr double kInitialFitSigma = 3.0;
+inline constexpr double kInitialFitSigma = 1.5; // Start inside the allowed range.
+inline constexpr double kFitMeanHalfWidth = 5.0; // Relative to peak-bin center (ns).
+inline constexpr double kFitSigmaMin = 0.0, kFitSigmaMax = 3.0; // ns
+inline constexpr double kFitAmplitudeMinFactor = 0.1;
+inline constexpr double kFitAmplitudeMaxFactor = 5.0;
 inline constexpr double kSignalSigma = 5.0;
 inline constexpr double kBackgroundSigma = 8.0;
 inline constexpr int kDelayHistogramBins = 350;
@@ -64,6 +68,11 @@ static_assert(kChannelWindows[0].low < kChannelWindows[0].high &&
               kChannelWindows[1].low < kChannelWindows[1].high);
 static_assert(kSignalSigma > 0.0 && kBackgroundSigma > kSignalSigma);
 static_assert(kFitHalfWidth > 0.0 && kInitialFitSigma > 0.0);
+static_assert(kFitMeanHalfWidth > 0.0 && kFitSigmaMin >= 0.0 &&
+              kFitSigmaMax > kFitSigmaMin &&
+              kInitialFitSigma >= kFitSigmaMin && kInitialFitSigma <= kFitSigmaMax);
+static_assert(kFitAmplitudeMinFactor > 0.0 &&
+              kFitAmplitudeMaxFactor > kFitAmplitudeMinFactor);
 static_assert(kDelayHistogramBins ==
               kDelayHistogramHigh - kDelayHistogramLow,
               "Delay histogram bins must have integer, one-ns edges");
