@@ -54,7 +54,7 @@ files through relative symlinks; every logical group still gets both outputs.
 
 Set `kPhiReady` in `include/Parameters.h` to select ready measurement angles.
 Its boolean flags match `kPhiAngles` by index. `false` skips all ten PMTs at that
-angle in both PreAnalysis and PDEAnalysis Meas, even if old intermediate files
+angle in PreAnalysis, PDEAnalysis Meas and DrawPDE, even if old intermediate files
 exist; missing raw/intermediate files for skipped angles are not required.
 Rebuild with `make` after editing. All flags default to `true`.
 The combined measurement tree has ten entries per ready angle; with no ready
@@ -140,7 +140,7 @@ mkdir -p data_out/figures
 
 `DrawPDE.cc` applies `R = measurement RelativePDE / calibration RelativePDE`
 for each matching theta angle, then plots `100 * (R / mean(R) - 1)` in percent. The mean
-weights every recorded measurement point equally, including the phi samples at
+weights every ready measurement point equally, including the phi samples at
 the pole. Input ratios already use background-subtracted counts.
 
 The output stores `Theta = 100 - 10 * PMT` degrees; the circular map uses radius
@@ -148,7 +148,8 @@ The output stores `Theta = 100 - 10 * PMT` degrees; the circular map uses radius
 PMT01 is at 90 degrees, PMT09 at 10 degrees, and PMT10 at 0 degrees.
 Theta labels sit in the middle of each band. Phi starts at the right and increases
 counterclockwise. Colored sectors represent sampled positions without
-interpolation; gray marks missing measurements. The plot uses `jinpingStyle`.
+interpolation; gray marks missing measurements. Sector boundaries follow all
+configured phi angles, so disabled angles leave empty sectors. The plot uses `jinpingStyle`.
 
 The program saves a circular map and a second plot with one deviation curve
 per phi angle across PMT01–PMT10. Both use the same global mean normalization

@@ -50,6 +50,9 @@ void DrawPDE(const std::filesystem::path &measPath,
     throw std::runtime_error("No measurement ratios found");
   for (Long64_t i = 0; i < mt->GetSelectedRows(); ++i) {
     const int phi = mt->GetV1()[i], theta = mt->GetV2()[i];
+    const auto angle = std::find(parameters::kPhiAngles.begin(), parameters::kPhiAngles.end(), phi);
+    if (angle == parameters::kPhiAngles.end() ||
+        !parameters::kPhiReady[angle - parameters::kPhiAngles.begin()]) continue;
     const double ratio = mt->GetV3()[i] / calibration[theta];
     if (theta < 0 || theta > 90 || theta % 10 != 0 || phi < 0 || phi >= 360 || !std::isfinite(ratio) || ratio <= 0) {
       throw std::runtime_error("Invalid ratio or missing calibration for theta=" + std::to_string(theta));
@@ -58,7 +61,8 @@ void DrawPDE(const std::filesystem::path &measPath,
     angles.insert(phi);
     mean += ratio;
   }
-  mean /= points.size(); // Equal weight per recorded point.
+  if (points.empty()) throw std::runtime_error("No measurement points at ready phi angles");
+  mean /= points.size(); // Equal weight per ready measurement point.
 
   jinpingStyle();
   double stops[] = {0, .5, 1}, red[] = {.15, 1, .75};
@@ -84,10 +88,13 @@ void DrawPDE(const std::filesystem::path &measPath,
   // Wider end bands for PMT10 (center) and PMT01 (rim).
   const double thetaEdges[] = {0, 7.5, 15, 25, 35, 45, 55, 65, 75, 82.5, 90};
   std::vector<int> phis(angles.begin(), angles.end());
+  // Preserve every configured sector, including angles that are not ready.
+  std::vector<int> sectorAngles(parameters::kPhiAngles.begin(), parameters::kPhiAngles.end());
+  std::sort(sectorAngles.begin(), sectorAngles.end());
   for (const auto &p : points) {
-    const int i = std::lower_bound(phis.begin(), phis.end(), p.phi) - phis.begin();
-    const double previous = i ? phis[i - 1] : phis.back() - 360.;
-    const double next = i + 1 < int(phis.size()) ? phis[i + 1] : phis.front() + 360.;
+    const int i = std::lower_bound(sectorAngles.begin(), sectorAngles.end(), p.phi) - sectorAngles.begin();
+    const double previous = i ? sectorAngles[i - 1] : sectorAngles.back() - 360.;
+    const double next = i + 1 < int(sectorAngles.size()) ? sectorAngles[i + 1] : sectorAngles.front() + 360.;
     const double low = (previous + p.phi) / 2, high = (next + p.phi) / 2;
     // PMT01: theta=90; PMT09: theta=10; PMT10: theta=0.
     const int band = p.theta / 10;
@@ -121,7 +128,7 @@ void DrawPDE(const std::filesystem::path &measPath,
     label.DrawLatex(.02, middle, Form("#theta=%d#circ", theta));
   }
   label.SetTextSize(.027); label.SetTextAlign(22);
-  for (int phi : phis) {
+  for (int phi : sectorAngles) {
     const double a = phi * radians;
     TLine spoke(0, 0, std::cos(a), std::sin(a));
     spoke.SetLineStyle(3); spoke.SetLineColor(kGray + 2); spoke.DrawClone("same");
