@@ -36,25 +36,69 @@ data_in/
 
 ## Run
 
-```bash
-bash script/CalRatio_Cali.sh 20261111
-bash script/CalRatio_Meas.sh 20261111
-```
-
-The scripts create the output directories and run the compiled programs.
-You can also invoke them directly:
+PreAnalysis processes a complete dataset with ten threads:
 
 ```bash
-./bin/CalRatio_Cali 20261111
-./bin/CalRatio_Meas 20261111
+./bin/PreAnalysis Cali Cali_20261115
+./bin/PDEAnalysis Cali Cali_20261115
+
+./bin/PreAnalysis Meas Meas_20261111
+./bin/PDEAnalysis Meas Meas_20261111
 ```
 
-Results go to `data_out/Cali_<date>/` or `data_out/Meas_<date>/`:
+`Cali` reads ten PMT01–PMT10 groups from `data_in/<dataset>/` and writes 20
+channel files. `Meas` reads ten groups at each angle in `kPhiAngles` (eight by
+default) and writes 160 channel files for 80 groups. Each thread handles one
+PMT across the configured phi angles. Identical raw groups reuse intermediate
+files through relative symlinks; every logical group still gets both outputs.
+
+Set `kPhiReady` in `include/Parameters.h` to select ready measurement angles.
+Its boolean flags match `kPhiAngles` by index. `false` skips all ten PMTs at that
+angle in both PreAnalysis and PDEAnalysis Meas, even if old intermediate files
+exist; missing raw/intermediate files for skipped angles are not required.
+Rebuild with `make` after editing. All flags default to `true`.
+The combined measurement tree has ten entries per ready angle; with no ready
+angles it is empty. Calibration processing is unaffected.
+
+`PDEAnalysis Cali|Meas <dataset>` reads `data_out/<dataset>/PreAnalysis/`
+and writes ratio results and timing plots to `data_out/<dataset>/PDE/`.
+Run all commands from the project root.
+
+PreAnalysis output is flat, with no phi subdirectories:
+
+- Calibration: `PreAnalysis/Theta090_ch1.root`, `Theta090_ch2.root`, etc.
+- Measurement: `PreAnalysis/Phi000_Theta090_ch1.root`,
+  `Phi045_Theta090_ch1.root`, etc.
+
+`Theta = 100 - 10 * PMT` in degrees. Calibration files omit Phi because the
+calibration has no phi coordinate. Each `Event` tree retains **all acquisition
+events**, including rejected pulses, with these branches:
+
+- `Baseline`, `Tp` (global pulse minimum sample), `Vp` (pulse amplitude).
+- `Tt` (ch0 trigger sample), `Tr` (fractional pulse timing sample).
+- `ValidTrigger`, `Trigger1` (global amplitude cut), `Trigger2` (search-window
+  amplitude cut), and `ValidPulse` (all cuts and a valid timing crossing).
+
+Invalid times are `-1`. Ratios use `Tr - Tt` only when `ValidPulse` is true;
+the total event count still includes every entry. Search-window limits and the
+main extraction thresholds are stored as metadata in each intermediate file.
+
+The second step reads only `PreAnalysis/`, so it can run without `data_in/`.
+Fit, counting-window and plot settings can be changed without reading the raw
+waveforms again. Changes to extraction thresholds, baseline settings, waveform
+layout, timing fraction or search windows require rerunning PreAnalysis.
+
+PDE results go to `data_out/Cali_<date>/PDE/` or `data_out/Meas_<date>/PDE/`:
 
 - `CalRatio.root`: `Calibration` (10 rows) or `Measurement` (80 rows with the
-  default eight phi angles) TTree, with counts, fit parameters, and ratios.
+  default eight phi angles) TTree. Stored values are `Events`, `CountCh1`,
+  `CountCh2`, and `RelativePDE`, plus `Theta` (degrees) and measurement `Phi` identifiers.
+  `CountCh1` and `CountCh2` are background-subtracted counts.
 - `CalRatio.csv`: the same numerical results.
-- `figures/`: PDF timing plots; measurement plots have phi subdirectories.
+- `Theta090_ch1.pdf` and `Theta090_ch2.pdf`: calibration timing plots directly
+  in `PDE/` by default; measurement names include Phi, e.g. `Phi000_Theta090_ch1.pdf`.
+  Measurement plots are also directly in `PDE/`, with no phi subdirectories.
+  Labels use `Theta090_ch1` or `Phi000_Theta090_ch1` instead of the PMT number.
 
 The signal window is the fitted mean +/-5 sigma. The two background sidebands
 span 5 to 8 sigma. Limits round outward to integer ns edges; lower edges are
@@ -63,45 +107,53 @@ window widths before subtraction. Trigger ratio is net count / total laser
 events. The reported channel ratio is net ch1 count / net ch2 count; measurement
 analysis does not apply fiber-calibration corrections.
 
-Waveform extraction uses ten workers, one per PMT. Identical inputs share
-extracted delays. ROOT fitting and plotting run on the main thread.
+PreAnalysis runs ten worker threads, one per PMT. The ratio step reads intermediate files with ten
+workers; ROOT fits and plots run on the main thread.
 
 ## Parameters and source
 
 Edit `include/Parameters.h`, then rebuild with `make`. It contains thresholds,
 channel search windows, fit/sigma settings, the integer `kPhiAngles` array, and
 plot settings. The current acquisition uses 1 ns per sample.
+Set `kPlotFormat` to `"pdf"` or `"png"` and rebuild to select the timing-plot format.
 
-`CalRatio_Cali.cc` and `CalRatio_Meas.cc` combine groups and write results;
-`src/PulseCounting.cc` provides shared waveform processing and plotting.
-`Analysis.cc` is the standalone event-analysis program.
+`PDEAnalysis.cc` combines calibration or measurement groups and writes results;
+`PreAnalysis.cc` processes a dataset in ten threads and stores waveform values. `src/PulseCounting.cc` reads intermediate files and provides shared
+counting, fitting and plotting. Its `PulseCounter::analyze(ch1, ch2, figures, label)`
+returns the counts, event total and relative PDE for one pair; PDEAnalysis
+iterates over pairs and combines these results. `PreAnalysis.cc` replaces the previous
+`Analysis.cc` executable.
 
 Build artifacts, input/output data, and temporary files are ignored by Git.
 Tracked `.gitkeep` files preserve the project directories in a fresh checkout.
 
 ## Relative PDE map
 
-Set `CaliPath` and `MeasPath` near the top of `macro/DrawPDE.cc`. Paths are
-relative to the project root; absolute paths also work. Then run:
+Build and run from the project root. Pass the measurement dataset first,
+then the calibration dataset. Create the output directory before running:
 
 ```bash
-cd macro
-root DrawPDE.cc
+make -j8
+mkdir -p data_out/figures
+./bin/DrawPDE Meas_20261111 Cali_20261115
 ```
 
-The macro applies `R = measurement RelativeRatio / calibration RelativeRatio`
-for each matching PMT, then plots `100 * (R / mean(R) - 1)` in percent. The mean
+`DrawPDE.cc` applies `R = measurement RelativePDE / calibration RelativePDE`
+for each matching theta angle, then plots `100 * (R / mean(R) - 1)` in percent. The mean
 weights every recorded measurement point equally, including the phi samples at
 the pole. Input ratios already use background-subtracted counts.
 
-The circular map uses `theta = 100 - 10 * PMT` degrees and radius `theta / 90`:
+The output stores `Theta = 100 - 10 * PMT` degrees; the circular map uses radius
+`Theta / 90`:
 PMT01 is at 90 degrees, PMT09 at 10 degrees, and PMT10 at 0 degrees.
 Theta labels sit in the middle of each band. Phi starts at the right and increases
 counterclockwise. Colored sectors represent sampled positions without
 interpolation; gray marks missing measurements. The plot uses `jinpingStyle`.
 
-The macro opens the circular map and a second canvas with one deviation curve
+The program saves a circular map and a second plot with one deviation curve
 per phi angle across PMT01–PMT10. Both use the same global mean normalization
-and the fractional deviation limits set near the top of the macro.
-The macro does not save files. The example
-measurement is duplicated test data; its map demonstrates the plotting procedure.
+and the fractional deviation limits set near the top of `DrawPDE.cc`.
+Files are saved in `data_out/figures/` as `g2PDE.pdf`
+and `g1PDE.pdf`. The extension follows `kPlotFormat`
+in `include/Parameters.h`. The program does not create the output directory.
+The example measurement is duplicated test data; its map demonstrates the plotting procedure.

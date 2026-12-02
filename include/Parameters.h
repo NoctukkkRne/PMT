@@ -1,8 +1,9 @@
 #pragma once
 
 #include <array>
+#include <string_view>
 
-// Edit these values and run make to apply them to Analysis and CalRatio_*.
+// Edit these values and run make to apply them to PreAnalysis, PDEAnalysis and DrawPDE.
 // Timing windows are [low, high) sample offsets from the ch0 trigger.
 // The current acquisition has one sample per ns.
 namespace parameters {
@@ -25,15 +26,19 @@ inline constexpr int kBaselineExclusionRadius = 10;
 inline constexpr int kTriggerBaselineSamples = 150;
 
 // Test-channel search windows, including the extra space for sidebands.
-// Array order: ch1, ch2. Analysis CLI Tmin/Tmax override these defaults.
+// Array order: ch1, ch2. Rerun PreAnalysis after changing these windows.
 inline constexpr std::array<TimeWindow, 2> kChannelWindows{{
-    {185, 225},
+    {180, 230},
     {100, 150},
 }};
 
 // Measurement positions in degrees. Directory names are padded to three digits.
 // Add, remove, or reorder angles here; the measurement loop follows this array.
 inline constexpr std::array kPhiAngles{0, 45, 90, 135, 180, 225, 270, 315};
+// Same index as kPhiAngles: false skips all ten PMTs at that angle.
+inline constexpr std::array kPhiReady{true, true, true, true, true, true, true, true};
+static_assert(kPhiReady.size() == kPhiAngles.size(),
+              "kPhiReady must have one flag for each kPhiAngles entry");
 
 // Gaussian fit and integer-rounded signal/background windows.
 inline constexpr double kFitHalfWidth = 15.0;
@@ -49,6 +54,7 @@ inline constexpr int kDelayHistogramLow = -50;
 inline constexpr int kDelayHistogramHigh = 300;
 
 // Diagnostic plot ranges (ns) and fractions of the y-axis range.
+inline constexpr std::string_view kPlotFormat = "png"; // "pdf" or "png"
 inline constexpr double kPlotTimePadding = 5.0;
 inline constexpr double kPlotPeakFraction = 0.80;
 inline constexpr double kWindowMarkerFraction = 0.20;
@@ -80,6 +86,8 @@ static_assert(kPlotTimePadding >= 0.0 && kPlotPeakFraction > 0.0 &&
               kPlotPeakFraction <= 1.0 && kWindowMarkerFraction > 0.0 &&
               kWindowMarkerFraction <= 1.0);
 static_assert(kGaussianPlotPoints >= 2);
+static_assert(kPlotFormat == "pdf" || kPlotFormat == "png",
+              "Plot format must be pdf or png");
 static_assert(kGroupLabelX >= 0.0 && kGroupLabelX <= 1.0 &&
               kGroupLabelY >= 0.0 && kGroupLabelY <= 1.0 &&
               kGroupLabelTextSize > 0.0);

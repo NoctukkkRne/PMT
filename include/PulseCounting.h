@@ -3,6 +3,7 @@
 #include <array>
 #include <filesystem>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -24,43 +25,38 @@ struct ChannelResult {
   int backgroundHigh = 0;
 };
 
-struct GroupCounts {
+struct GroupResult {
   Long64_t events = 0;
-  std::array<ChannelResult, 2> channels;
+  double countCh1 = 0.0;
+  double countCh2 = 0.0;
+  double relativePDE = 0.0; // Background-subtracted ch1 / ch2; no calibration applied.
 };
 
 // Round the configured signal/sideband sigma limits to integer bin edges.
 // Subtract the sideband density scaled by the actual integer signal width.
-// A nonempty plot path also writes a PDF diagnostic figure.
+// A nonempty plot path writes a figure in Parameters.h's kPlotFormat. searchWindow is
+// the extraction range recorded by PreAnalysis; empty uses current defaults.
 ChannelResult countWindow(const std::vector<double> &delays,
                           const std::string &name, Long64_t events,
-                          const std::filesystem::path &plotPath = {});
+                          const std::filesystem::path &plotPath = {},
+                          std::array<int, 2> searchWindow = {});
 
-struct GroupInput {
-  int pmt;
-  std::filesystem::path directory;
-  std::filesystem::path figures;
-};
+using ChannelFiles = std::array<std::filesystem::path, 2>;
+struct GroupDelays;
 
-// Ten workers, indexed by PMT-1, extract unique inputs. Identical inputs share
-// immutable delays. Fits and PDFs stay on the calling thread.
-std::vector<GroupCounts> countGroups(const std::vector<GroupInput> &groups);
-
-struct GroupWaveforms;
-
-// Reuse extracted delays only when all three inputs match byte for byte.
-// Plotting and fitting still run separately for every PMT/phi group.
-class GroupCounter {
+class PulseCounter {
 public:
-  GroupCounts count(const std::filesystem::path &directory, int pmt,
-                    const std::filesystem::path &figureDirectory);
+  // Prefetch pairs with ten PMT workers; identical pairs share their delays.
+  explicit PulseCounter(const std::vector<ChannelFiles> &inputs = {});
+
+  // Fit and plot both channels, calculate net counts, and return ch1/ch2 PDE.
+  // Call on the main thread because ROOT fitting/graphics use global state.
+  GroupResult analyze(const std::filesystem::path &ch1,
+                      const std::filesystem::path &ch2,
+                      const std::filesystem::path &figureDirectory,
+                      const std::string &label);
 
 private:
-  std::array<std::filesystem::path, 3> previousFiles_;
-  std::shared_ptr<const GroupWaveforms> waveforms_;
+  std::map<ChannelFiles, std::shared_ptr<const GroupDelays>> cache_;
 };
-
-// Extract delays from synchronized raw ch0/ch1/ch2 waveform files.
-GroupCounts countGroup(const std::filesystem::path &directory, int pmt,
-                       const std::filesystem::path &figureDirectory);
 } // namespace pulse_counting

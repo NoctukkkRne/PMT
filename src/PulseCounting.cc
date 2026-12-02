@@ -24,119 +24,25 @@
 #include "TPaveText.h"
 #include "TString.h"
 #include "TTree.h"
+#include "TParameter.h"
 #include "TText.h"
 
 namespace cfg = parameters;
 
 namespace pulse_counting {
-struct GroupWaveforms {
+struct GroupDelays {
   Long64_t events = 0;
   std::array<std::vector<double>, 2> delays;
+  std::array<std::array<int, 2>, 2> searchWindows;
 };
 
 namespace {
-struct Input {
-  std::unique_ptr<TFile> file;
-  TTree *tree = nullptr;
-  std::vector<int> *waveform = nullptr;
-
-  explicit Input(const std::filesystem::path &path)
-      : file(TFile::Open(path.c_str(), "READ")) {
-    if (!file || file->IsZombie()) {
-      throw std::runtime_error("Cannot open " + path.string());
-    }
-    file->GetObject("Event", tree);
-    if (!tree || tree->SetBranchAddress("Waveform", &waveform) < 0) {
-      throw std::runtime_error("Missing Event/Waveform in " + path.string());
-    }
-  }
-
-  ~Input() {
-    if (tree) {
-      tree->ResetBranchAddresses();
-    }
-    delete waveform;
-  }
-
-  void read(Long64_t entry) {
-    if (tree->GetEntry(entry) <= 0 || !waveform ||
-        waveform->size() != cfg::kWaveformSamples) {
-      throw std::runtime_error("Invalid waveform at entry " +
-                               std::to_string(entry));
-    }
-  }
-};
-
-// Match Analysis.cc's two-pass baseline and negative-pulse thresholds.
-// Invalid timing events are excluded rather than assigned a delay of zero.
-bool pulseDelay(const std::vector<int> &waveform, int trigger, int tmin,
-                int tmax, double &delay) {
-  const int peak = std::min_element(waveform.begin(), waveform.end()) -
-                   waveform.begin();
-  std::array<bool, cfg::kWaveformSamples> selected{};
-  for (int i = std::max(peak + cfg::kBaselineBefore.low, 0);
-       i < std::max(peak + cfg::kBaselineBefore.high, 0); ++i) {
-    selected[i] = true;
-  }
-  for (int i = std::min(peak + cfg::kBaselineAfter.low, cfg::kWaveformSamples);
-       i < std::min(peak + cfg::kBaselineAfter.high, cfg::kWaveformSamples);
-       ++i) {
-    selected[i] = true;
-  }
-
-  const auto baseline = [&]() {
-    double sum = 0.0;
-    int count = 0;
-    for (int i = 0; i < cfg::kWaveformSamples; ++i) {
-      if (selected[i]) {
-        sum += waveform[i];
-        ++count;
-      }
-    }
-    return count ? sum / count : std::nan("");
-  };
-  const double initial = baseline();
-  for (int i = 0; i < cfg::kWaveformSamples; ++i) {
-    if (initial - waveform[i] > cfg::kBaselineThreshold) {
-      for (int j = std::max(i - cfg::kBaselineExclusionRadius, 0);
-           j <= std::min(i + cfg::kBaselineExclusionRadius,
-                         cfg::kWaveformSamples - 1);
-           ++j) {
-        selected[j] = false;
-      }
-    }
-  }
-  const double level = baseline();
-  if (!std::isfinite(level) || level - waveform[peak] < cfg::kPulseThreshold) {
-    return false;
-  }
-
-  const int begin = trigger + tmin;
-  const int end = trigger + tmax;
-  if (begin < 0 || end > cfg::kWaveformSamples || begin >= end) {
-    return false;
-  }
-  const int minimum =
-      std::min_element(waveform.begin() + begin, waveform.begin() + end) -
-      waveform.begin();
-  const double amplitude = level - waveform[minimum];
-  if (amplitude < cfg::kPulseThreshold) {
-    return false;
-  }
-  for (int i = minimum; i >= begin; --i) {
-    if (level - waveform[i] < cfg::kTimingFraction * amplitude) {
-      delay = i - trigger;
-      return true;
-    }
-  }
-  return false;
-}
-
 // Draw the data without fill and mark the integer counting-window edges.
 void drawWindow(TH1D &histogram, TF1 &gaussian,
                 const ChannelResult &result,
                 const std::string &name, Long64_t events,
-                const std::filesystem::path &plotPath) {
+                const std::filesystem::path &plotPath,
+                const std::array<int, 2> &searchWindow) {
   const int low = result.signalLow;
   const int high = result.signalHigh;
   TCanvas canvas((name + "_canvas").c_str(), name.c_str(), 1200, 800);
@@ -146,12 +52,10 @@ void drawWindow(TH1D &histogram, TF1 &gaussian,
   histogram.SetLineWidth(2);
   histogram.SetFillStyle(0);
   histogram.SetFillColor(0);
-  const auto window =
-      cfg::kChannelWindows[name.find("_ch2") != std::string::npos ? 1 : 0];
   histogram.GetXaxis()->SetRangeUser(
-      std::min(double(window.low),
+      std::min(double(searchWindow[0]),
                result.backgroundLow - cfg::kPlotTimePadding),
-      std::max(double(window.high),
+      std::max(double(searchWindow[1]),
                result.backgroundHigh + cfg::kPlotTimePadding));
   histogram.SetMinimum(0.0);
   histogram.SetMaximum(histogram.GetMaximum() / cfg::kPlotPeakFraction);
@@ -224,9 +128,9 @@ void drawWindow(TH1D &histogram, TF1 &gaussian,
   if (!plotPath.parent_path().empty()) {
     std::filesystem::create_directories(plotPath.parent_path());
   }
-  auto pdfPath = plotPath;
-  pdfPath.replace_extension(".pdf");
-  canvas.SaveAs(pdfPath.c_str());
+  auto outputPath = plotPath;
+  outputPath.replace_extension("." + std::string(cfg::kPlotFormat));
+  canvas.SaveAs(outputPath.c_str());
 }
 
 // Compare full contents; names, sizes, and ROOT UUIDs do not prove equality.
@@ -264,7 +168,8 @@ bool identicalFiles(const std::filesystem::path &a,
 
 ChannelResult countWindow(const std::vector<double> &delays,
                           const std::string &name, Long64_t events,
-                          const std::filesystem::path &plotPath) {
+                          const std::filesystem::path &plotPath,
+                          std::array<int, 2> searchWindow) {
   if (delays.empty()) {
     throw std::runtime_error("No valid pulses for " + name);
   }
@@ -328,27 +233,21 @@ ChannelResult countWindow(const std::vector<double> &delays,
   result.background = result.backgroundDensity * signalWidth;
   result.count = result.rawCount - result.background;
   if (!plotPath.empty()) {
-    drawWindow(histogram, gaussian, result, name, events, plotPath);
+    if (searchWindow[0] >= searchWindow[1]) {
+      const auto window =
+          cfg::kChannelWindows[name.find("_ch2") != std::string::npos ? 1 : 0];
+      searchWindow = {window.low, window.high};
+    }
+    drawWindow(histogram, gaussian, result, name, events, plotPath, searchWindow);
   }
   return result;
 }
 
 namespace {
-using InputFiles = std::array<std::filesystem::path, 3>;
-
-InputFiles groupFiles(const GroupInput &group) {
-  InputFiles files;
-  for (int channel = 0; channel < 3; ++channel) {
-    char filename[32];
-    std::snprintf(filename, sizeof(filename), "PMT%02d_ch%d.root", group.pmt,
-                  channel);
-    files[channel] = group.directory / filename;
-  }
-  return files;
-}
+using InputFiles = ChannelFiles;
 
 bool sameInputs(const InputFiles &a, const InputFiles &b) {
-  for (int channel = 0; channel < 3; ++channel) {
+  for (int channel = 0; channel < 2; ++channel) {
     if (!identicalFiles(a[channel], b[channel])) {
       return false;
     }
@@ -356,100 +255,73 @@ bool sameInputs(const InputFiles &a, const InputFiles &b) {
   return true;
 }
 
-std::shared_ptr<const GroupWaveforms> readWaveforms(const InputFiles &files) {
-  // ROOT directories are thread-local after EnableThreadSafety(). Each worker
-  // owns its TFiles, TTrees, branch buffers, and extracted delay vectors.
+std::shared_ptr<const GroupDelays> readPreAnalysis(const InputFiles &files) {
   TDirectory::TContext context(nullptr);
-  Input trigger(files[0]), ch1(files[1]), ch2(files[2]);
-  auto data = std::make_shared<GroupWaveforms>();
-  data->events = trigger.tree->GetEntries();
-  if (data->events <= 0 || ch1.tree->GetEntries() != data->events ||
-      ch2.tree->GetEntries() != data->events) {
-    throw std::runtime_error(files[0].string() +
-                             ": empty or mismatched channel event counts");
-  }
-
-  for (Long64_t entry = 0; entry < data->events; ++entry) {
-    trigger.read(entry);
-    double baseline = 0.0;
-    for (int i = 0; i < cfg::kTriggerBaselineSamples; ++i) {
-      baseline += trigger.waveform->at(i);
+  auto data = std::make_shared<GroupDelays>();
+  for (int channel = 0; channel < 2; ++channel) {
+    TFile file(files[channel].c_str(), "READ");
+    TTree *tree = nullptr;
+    file.GetObject("Event", tree);
+    auto *low = file.Get<TParameter<int>>("SearchLow");
+    auto *high = file.Get<TParameter<int>>("SearchHigh");
+    if (file.IsZombie() || !tree ||
+        !low || !high || low->GetVal() >= high->GetVal()) {
+      throw std::runtime_error("Invalid PreAnalysis file: " + files[channel].string());
     }
-    baseline /= cfg::kTriggerBaselineSamples;
-    int tt = -1;
-    for (int i = 0; i < cfg::kWaveformSamples; ++i) {
-      if (trigger.waveform->at(i) > baseline + cfg::kTriggerThreshold) {
-        tt = i;
-        break;
+    data->searchWindows[channel] = {low->GetVal(), high->GetVal()};
+    const auto events = tree->GetEntries();
+    if (events <= 0 || (channel && events != data->events)) {
+      throw std::runtime_error("Empty or mismatched PreAnalysis event counts");
+    }
+    data->events = events;
+    int tt = -1, tr = -1;
+    bool valid = false;
+    tree->SetBranchStatus("*", 0);
+    for (const char *branch : {"Tt", "Tr", "ValidPulse"}) {
+      tree->SetBranchStatus(branch, 1);
+    }
+    if (tree->SetBranchAddress("Tt", &tt) < 0 ||
+        tree->SetBranchAddress("Tr", &tr) < 0 ||
+        tree->SetBranchAddress("ValidPulse", &valid) < 0) {
+      throw std::runtime_error("Missing timing branches in " + files[channel].string());
+    }
+    for (Long64_t entry = 0; entry < events; ++entry) {
+      if (tree->GetEntry(entry) <= 0) {
+        throw std::runtime_error("Cannot read PreAnalysis event");
+      }
+      if (valid) {
+        if (tt < 0 || tr < 0 || tr - tt < low->GetVal() || tr - tt >= high->GetVal()) {
+          throw std::runtime_error("Invalid pulse timing in " + files[channel].string());
+        }
+        data->delays[channel].push_back(tr - tt);
       }
     }
-    if (tt < 0) {
-      continue;
-    }
-    ch1.read(entry);
-    ch2.read(entry);
-    double delay;
-    // The configured search windows must include both background sidebands.
-    const auto ch1Window = cfg::kChannelWindows[0];
-    const auto ch2Window = cfg::kChannelWindows[1];
-    if (pulseDelay(*ch1.waveform, tt, ch1Window.low, ch1Window.high, delay)) {
-      data->delays[0].push_back(delay);
-    }
-    if (pulseDelay(*ch2.waveform, tt, ch2Window.low, ch2Window.high, delay)) {
-      data->delays[1].push_back(delay);
-    }
+    tree->ResetBranchAddresses();
   }
   return data;
 }
 
-GroupCounts fitGroup(const GroupInput &group, const GroupWaveforms &data) {
-  char prefix[16];
-  std::snprintf(prefix, sizeof(prefix), "PMT%02d", group.pmt);
-  const auto &directory = group.directory;
-  const auto &figureDirectory = group.figures;
-  GroupCounts result;
-  result.events = data.events;
-  for (int channel = 0; channel < 2; ++channel) {
-    const std::string base = std::string(prefix) + "_ch" +
-                             std::to_string(channel + 1);
-    const std::string phi = directory.filename().string();
-    const bool hasPhi =
-        phi.size() == 3 &&
-        phi.find_first_not_of("0123456789") == std::string::npos;
-    const std::string name = hasPhi ? "Phi" + phi + "_" + base : base;
-    result.channels[channel] = countWindow(
-        data.delays[channel], name, result.events,
-        figureDirectory / (base + ".pdf"));
-    const auto &fit = result.channels[channel];
-    const auto window = cfg::kChannelWindows[channel];
-    if (fit.backgroundLow < window.low || fit.backgroundHigh > window.high) {
-      throw std::runtime_error("Sidebands exceed waveform search window for " +
-                               name + "; widen the extraction window");
-    }
-  }
-  return result;
-}
 } // namespace
 
-std::vector<GroupCounts> countGroups(const std::vector<GroupInput> &groups) {
+PulseCounter::PulseCounter(const std::vector<ChannelFiles> &files) {
   ROOT::EnableThreadSafety();
-  std::vector<InputFiles> files;
-  for (const auto &group : groups) {
-    if (group.pmt < 1 || group.pmt > 10) {
-      throw std::runtime_error("PMT index must be between 1 and 10");
+  for (const auto &pair : files) {
+    for (const auto &file : pair) {
+      if (!std::filesystem::is_regular_file(file)) {
+        throw std::runtime_error("Missing PreAnalysis input: " + file.string());
+      }
     }
-    files.push_back(groupFiles(group));
   }
+  if (files.empty()) return;
 
-  // Visit all PMT01 groups first, so worker 0 owns their shared example data.
-  // Compare all three files; unrelated acquisitions never share delays.
-  std::vector<std::size_t> order(groups.size());
+  // Input order is PMT01..PMT10 within each phi angle.
+  std::vector<std::size_t> order(files.size());
   std::iota(order.begin(), order.end(), 0);
-  std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
-    return groups[a].pmt < groups[b].pmt;
+  std::stable_sort(order.begin(), order.end(), [](auto a, auto b) {
+    return a % 10 < b % 10;
   });
   std::vector<std::size_t> representatives;
-  std::vector<std::size_t> source(groups.size());
+  std::vector<std::size_t> source(files.size());
   for (std::size_t index : order) {
     auto match = std::find_if(representatives.begin(), representatives.end(),
                               [&](auto other) {
@@ -464,27 +336,27 @@ std::vector<GroupCounts> countGroups(const std::vector<GroupInput> &groups) {
   }
 
   using Extracted = std::pair<std::size_t,
-                              std::shared_ptr<const GroupWaveforms>>;
+                              std::shared_ptr<const GroupDelays>>;
   std::array<std::future<std::vector<Extracted>>, 10> workers;
   for (int worker = 0; worker < 10; ++worker) {
     const auto jobs = std::count_if(
         representatives.begin(), representatives.end(), [&](auto index) {
-          return groups[index].pmt == worker + 1;
+          return index % 10 == std::size_t(worker);
         });
-    std::printf("Worker %d: PMT%02d, %zu unique waveform groups\n", worker,
+    std::printf("Worker %d: PMT%02d, %zu unique PreAnalysis groups\n", worker,
                 worker + 1, std::size_t(jobs));
     workers[worker] = std::async(std::launch::async, [&, worker] {
       std::vector<Extracted> extracted;
       for (std::size_t index : representatives) {
-        if (groups[index].pmt == worker + 1) {
-          extracted.emplace_back(index, readWaveforms(files[index]));
+        if (index % 10 == std::size_t(worker)) {
+          extracted.emplace_back(index, readPreAnalysis(files[index]));
         }
       }
       return extracted;
     });
   }
 
-  std::vector<std::shared_ptr<const GroupWaveforms>> extracted(groups.size());
+  std::vector<std::shared_ptr<const GroupDelays>> extracted(files.size());
   std::exception_ptr failure;
   for (auto &worker : workers) {
     try {
@@ -503,29 +375,36 @@ std::vector<GroupCounts> countGroups(const std::vector<GroupInput> &groups) {
     std::rethrow_exception(failure);
   }
 
-  // ROOT graphics and fitting use global state and stay on the main thread.
-  std::vector<GroupCounts> results;
-  for (std::size_t index = 0; index < groups.size(); ++index) {
-    results.push_back(fitGroup(groups[index], *extracted[source[index]]));
+  for (std::size_t index = 0; index < files.size(); ++index) {
+    cache_[files[index]] = extracted[source[index]];
   }
-  return results;
 }
 
-GroupCounts GroupCounter::count(
-    const std::filesystem::path &directory, int pmt,
-    const std::filesystem::path &figureDirectory) {
-  const GroupInput group{pmt, directory, figureDirectory};
-  const auto files = groupFiles(group);
-  if (!waveforms_ || !sameInputs(files, previousFiles_)) {
-    waveforms_ = readWaveforms(files);
-    previousFiles_ = files;
+GroupResult PulseCounter::analyze(
+    const std::filesystem::path &ch1, const std::filesystem::path &ch2,
+    const std::filesystem::path &figureDirectory, const std::string &label) {
+  const ChannelFiles files{ch1, ch2};
+  auto &cached = cache_[files];
+  if (!cached) cached = readPreAnalysis(files);
+  const auto &data = *cached;
+  std::array<ChannelResult, 2> channels;
+  for (int channel = 0; channel < 2; ++channel) {
+    const std::string name = label + "_ch" + std::to_string(channel + 1);
+    channels[channel] = countWindow(
+        data.delays[channel], name, data.events,
+        figureDirectory / files[channel].stem(),
+        data.searchWindows[channel]);
+    const auto window = data.searchWindows[channel];
+    if (channels[channel].backgroundLow < window[0] ||
+        channels[channel].backgroundHigh > window[1]) {
+      throw std::runtime_error("Sidebands exceed waveform search window for " +
+                               name + "; widen the search window and rerun PreAnalysis");
+    }
   }
-  return fitGroup(group, *waveforms_);
-}
-
-GroupCounts countGroup(const std::filesystem::path &directory, int pmt,
-                       const std::filesystem::path &figureDirectory) {
-  GroupCounter counter;
-  return counter.count(directory, pmt, figureDirectory);
+  if (channels[1].count <= 0) {
+    throw std::runtime_error("Nonpositive background-subtracted ch2 count in " + ch2.string());
+  }
+  return {data.events, channels[0].count, channels[1].count,
+          channels[0].count / channels[1].count};
 }
 } // namespace pulse_counting

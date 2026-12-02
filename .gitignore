@@ -10,6 +10,9 @@
 !/data_in/.gitkeep
 /data_out/*
 !/data_out/.gitkeep
+!/data_out/figures/
+/data_out/figures/*
+!/data_out/figures/.gitkeep
 /tmp/*
 !/tmp/.gitkeep
 
@@ -17,3 +20,11 @@
 /.agents/
 /.aws/
 /.codex/
+
+# Retired entry points and scripts; use PreAnalysis, PDEAnalysis and DrawPDE.
+/Analysis.cc
+/CalRatio.cc
+/CalRatio_Cali.cc
+/CalRatio_Meas.cc
+/macro/DrawPDE.cc
+/script/*.sh

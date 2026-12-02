@@ -1,54 +1,72 @@
-// Edit these paths (relative to the project root), then run: root DrawPDE.cc
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
-const char *CaliPath = "data_out/Cali_20261111/CalRatio.root";
-const char *MeasPath = "data_out/Meas_20261111/CalRatio.root";
+#include "Parameters.h"
+#include "jinpingStyle.h"
 
-// Color scale: -0.08 to 0.08 displays -8% to +8%.
-const double DeviationMin = -0.08, DeviationMax = 0.08;
+#include "TCanvas.h"
+#include "TColor.h"
+#include "TEllipse.h"
+#include "TFile.h"
+#include "TGraph.h"
+#include "TH2Poly.h"
+#include "TLine.h"
+#include "TMultiGraph.h"
+#include "TString.h"
+#include "TTree.h"
+
+// Fractional color scale: -0.40 to 0.40 displays -40% to +40%.
+const double DeviationMin = -0.40, DeviationMax = 0.40;
 const double PhiXOffset = 0.05; // Spacing between phi curves at each PMT.
 
-void DrawPDE() {
-  const auto project = std::filesystem::absolute(__FILE__).parent_path().parent_path();
-  TFile cali((project / CaliPath).c_str()), meas((project / MeasPath).c_str());
+void DrawPDE(const std::filesystem::path &measPath,
+             const std::filesystem::path &caliPath,
+             const std::filesystem::path &outputDirectory) {
+  TFile cali(caliPath.c_str()), meas(measPath.c_str());
   auto *ct = cali.Get<TTree>("Calibration");
   auto *mt = meas.Get<TTree>("Measurement");
-  if (!ct || !mt) { Error("DrawPDE", "Cannot read Calibration or Measurement tree"); return; }
+  if (!ct || !mt) throw std::runtime_error("Cannot read Calibration or Measurement tree");
 
   std::map<int, double> calibration;
   ct->SetEstimate(ct->GetEntries() + 1);
-  if (ct->Draw("PMT:RelativeRatio", "", "goff") <= 0) return;
+  if (ct->Draw("Theta:RelativePDE", "", "goff") <= 0)
+    throw std::runtime_error("No calibration ratios found");
   for (Long64_t i = 0; i < ct->GetSelectedRows(); ++i)
     calibration[int(ct->GetV1()[i])] = ct->GetV2()[i];
 
-  struct Point { int phi, pmt; double ratio; };
+  struct Point { int phi, theta; double ratio; };
   std::vector<Point> points;
   std::set<int> angles;
   double mean = 0;
   mt->SetEstimate(mt->GetEntries() + 1);
-  if (mt->Draw("Phi:PMT:RelativeRatio", "", "goff") <= 0) return;
+  if (mt->Draw("Phi:Theta:RelativePDE", "", "goff") <= 0)
+    throw std::runtime_error("No measurement ratios found");
   for (Long64_t i = 0; i < mt->GetSelectedRows(); ++i) {
-    const int phi = mt->GetV1()[i], pmt = mt->GetV2()[i];
-    const double ratio = mt->GetV3()[i] / calibration[pmt];
-    if (pmt < 1 || pmt > 10 || phi < 0 || phi >= 360 || !std::isfinite(ratio) || ratio <= 0) {
-      Error("DrawPDE", "Invalid ratio or missing calibration for PMT%02d", pmt); return;
+    const int phi = mt->GetV1()[i], theta = mt->GetV2()[i];
+    const double ratio = mt->GetV3()[i] / calibration[theta];
+    if (theta < 0 || theta > 90 || theta % 10 != 0 || phi < 0 || phi >= 360 || !std::isfinite(ratio) || ratio <= 0) {
+      throw std::runtime_error("Invalid ratio or missing calibration for theta=" + std::to_string(theta));
     }
-    points.push_back({phi, pmt, ratio});
+    points.push_back({phi, theta, ratio});
     angles.insert(phi);
     mean += ratio;
   }
   mean /= points.size(); // Equal weight per recorded point.
 
-  if (!gROOT->GetGlobalFunction("jinpingStyle")) {
-    gInterpreter->AddIncludePath((project / "include").c_str());
-    gROOT->LoadMacro((project / "src/jinpingStyle.cc").c_str());
-  }
-  gROOT->ProcessLine("jinpingStyle();");
+  jinpingStyle();
   double stops[] = {0, .5, 1}, red[] = {.15, 1, .75};
   double green[] = {.35, 1, .15}, blue[] = {.75, 1, .15};
   TColor::CreateGradientColorTable(3, stops, red, green, blue, 255);
   gStyle->SetNumberContours(255);
 
-  // Canvas owns the histogram; both remain visible after the macro returns.
+  // Each canvas owns its plotted objects.
   auto *canvas = new TCanvas("pde_canvas", "PDE", 1100, 1085);
   canvas->SetLeftMargin(.08); canvas->SetRightMargin(.19);
   canvas->SetBottomMargin(.13); canvas->SetTopMargin(.13);
@@ -72,7 +90,7 @@ void DrawPDE() {
     const double next = i + 1 < int(phis.size()) ? phis[i + 1] : phis.front() + 360.;
     const double low = (previous + p.phi) / 2, high = (next + p.phi) / 2;
     // PMT01: theta=90; PMT09: theta=10; PMT10: theta=0.
-    const int band = 10 - p.pmt;
+    const int band = p.theta / 10;
     const double inner = thetaEdges[band] / 90;
     const double outer = thetaEdges[band + 1] / 90;
     std::vector<double> x, y;
@@ -124,7 +142,7 @@ void DrawPDE() {
   for (int i = 0; i < int(phis.size()); ++i) {
     std::map<int, double> values;
     for (const auto &p : points)
-      if (p.phi == phis[i]) values[p.pmt] = 100 * (p.ratio / mean - 1);
+      if (p.phi == phis[i]) values[(100 - p.theta) / 10] = 100 * (p.ratio / mean - 1);
     auto *graph = new TGraph();
     graph->SetName(Form("pde_phi_%03d", phis[i]));
     for (const auto &value : values)
@@ -142,4 +160,31 @@ void DrawPDE() {
   curves->GetXaxis()->SetNdivisions(10);
   legend->Draw();
   lines->Modified(); lines->Update();
+  const std::string extension = "." + std::string(parameters::kPlotFormat);
+  canvas->SaveAs((outputDirectory / ("g2PDE" + extension)).c_str());
+  lines->SaveAs((outputDirectory / ("g1PDE" + extension)).c_str());
+}
+
+int main(int argc, char **argv) {
+  if (argc != 3) {
+    std::fprintf(stderr, "Usage: ./bin/DrawPDE <Meas_dataset> <Cali_dataset>\n");
+    return 1;
+  }
+  try {
+    const std::filesystem::path measurement = argv[1], calibration = argv[2];
+    for (const auto &dataset : {measurement, calibration})
+      if (dataset.empty() || dataset != dataset.filename() || dataset == "." || dataset == "..")
+        throw std::runtime_error("Provide dataset names, e.g. Meas_20261111 Cali_20261115");
+    const std::filesystem::path output = "data_out/figures";
+    if (!std::filesystem::is_directory(output))
+      throw std::runtime_error("Create data_out/figures before running DrawPDE");
+    gROOT->SetBatch(kTRUE);
+    DrawPDE(std::filesystem::path("data_out") / measurement / "PDE/CalRatio.root",
+            std::filesystem::path("data_out") / calibration / "PDE/CalRatio.root",
+            output);
+  } catch (const std::exception &error) {
+    std::fprintf(stderr, "DrawPDE failed: %s\n", error.what());
+    return 1;
+  }
+  return 0;
 }
