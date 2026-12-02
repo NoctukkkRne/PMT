@@ -3,7 +3,7 @@
 #include <array>
 #include <string_view>
 
-// Edit these values and run make to apply them to PreAnalysis, PDEAnalysis and DrawPDE.
+// Edit these values and run make to apply them to the analysis and plotting programs.
 // Timing windows are [low, high) sample offsets from the ch0 trigger.
 // The current acquisition has one sample per ns.
 namespace parameters {
@@ -52,6 +52,33 @@ inline constexpr double kBackgroundSigma = 8.0;
 inline constexpr int kDelayHistogramBins = 350;
 inline constexpr int kDelayHistogramLow = -50;
 inline constexpr int kDelayHistogramHigh = 300;
+
+// Legacy ch1 TTS model: main/early Gaussians, dark noise and a late tail.
+// Gaussian amplitudes are areas, as defined by Gaus() in Function.cc.
+inline constexpr TimeWindow kTTSFitWindow{185, 215};
+inline constexpr double kTTSTailStartSigma = 3.0;
+// Heights of the smallest nonzero and largest bins on the logarithmic y-axis.
+inline constexpr double kTTSPlotMinFraction = 0.10;
+inline constexpr double kTTSPlotMaxFraction = 0.80;
+static_assert(0 <= kTTSPlotMinFraction &&
+              kTTSPlotMinFraction < kTTSPlotMaxFraction && kTTSPlotMaxFraction <= 1);
+// Order: A1, mu1, sigma1, A2, dmu12, sigma2, B4, A3, tau, B3.
+inline constexpr std::array<std::array<double, 2>, 10> kTTSParameterBounds{{
+    {5.0e4, 2.0e5}, {195, 203}, {0.3, 3.0}, {1.0e-6, 4.0e4},
+    {0.05, 5.0}, {0.4, 6.0}, {1.0, 500.0}, {0.0, 5.0e4},
+    {0.2, 50.0}, {0.0, 500.0},
+}};
+inline constexpr std::array<std::array<double, 10>, 8> kTTSFitSeeds{{
+    {8.5e4, 199.5, 0.8, 8.0e3, 2.5, 2.0, 3.0, 500.0, 8.0, 3.0},
+    {8.5e4, 199.5, 0.8, 8.0e3, 1.5, 2.0, 3.0, 800.0, 6.0, 3.0},
+    {8.5e4, 200.0, 0.7, 8.0e3, 2.0, 1.5, 5.0, 500.0, 8.0, 5.0},
+    {8.5e4, 200.0, 0.7, 1.0e4, 2.0, 1.5, 5.0, 1.0e3, 5.0, 5.0},
+    {8.5e4, 200.0, 0.7, 8.0e3, 3.0, 1.0, 5.0, 300.0, 10.0, 5.0},
+    {8.5e4, 200.0, 0.7, 1.5e4, 1.5, 2.0, 5.0, 1.0e3, 8.0, 5.0},
+    {8.5e4, 200.0, 0.7, 3.0e3, 0.5, 2.5, 8.0, 300.0, 12.0, 8.0},
+    {8.5e4, 199.5, 0.8, 2.0e4, 1.5, 1.5, 7.0, 1.5e3, 6.0, 7.0},
+}};
+static_assert(kTTSFitWindow.low < kTTSFitWindow.high);
 
 // Diagnostic plot ranges (ns) and fractions of the y-axis range.
 inline constexpr std::string_view kPlotFormat = "png"; // "pdf" or "png"

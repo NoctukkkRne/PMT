@@ -30,6 +30,11 @@
 namespace cfg = parameters;
 
 namespace pulse_counting {
+struct ChannelDelays {
+  Long64_t events = 0;
+  std::vector<double> delays;
+  std::array<int, 2> searchWindow;
+};
 struct GroupDelays {
   Long64_t events = 0;
   std::array<std::vector<double>, 2> delays;
@@ -255,48 +260,59 @@ bool sameInputs(const InputFiles &a, const InputFiles &b) {
   return true;
 }
 
-std::shared_ptr<const GroupDelays> readPreAnalysis(const InputFiles &files) {
+std::shared_ptr<const ChannelDelays> readChannel(const std::filesystem::path &path) {
   TDirectory::TContext context(nullptr);
+  auto data = std::make_shared<ChannelDelays>();
+  TFile file(path.c_str(), "READ");
+  TTree *tree = nullptr;
+  file.GetObject("Event", tree);
+  auto *low = file.Get<TParameter<int>>("SearchLow");
+  auto *high = file.Get<TParameter<int>>("SearchHigh");
+  if (file.IsZombie() || !tree ||
+      !low || !high || low->GetVal() >= high->GetVal()) {
+    throw std::runtime_error("Invalid PreAnalysis file: " + path.string());
+  }
+  data->searchWindow = {low->GetVal(), high->GetVal()};
+  const auto events = tree->GetEntries();
+  if (events <= 0) {
+    throw std::runtime_error("Empty PreAnalysis file");
+  }
+  data->events = events;
+  int tt = -1, tr = -1;
+  bool valid = false;
+  tree->SetBranchStatus("*", 0);
+  for (const char *branch : {"Tt", "Tr", "ValidPulse"}) {
+    tree->SetBranchStatus(branch, 1);
+  }
+  if (tree->SetBranchAddress("Tt", &tt) < 0 ||
+      tree->SetBranchAddress("Tr", &tr) < 0 ||
+      tree->SetBranchAddress("ValidPulse", &valid) < 0) {
+    throw std::runtime_error("Missing timing branches in " + path.string());
+  }
+  for (Long64_t entry = 0; entry < events; ++entry) {
+    if (tree->GetEntry(entry) <= 0) {
+      throw std::runtime_error("Cannot read PreAnalysis event");
+    }
+    if (valid) {
+      if (tt < 0 || tr < 0 || tr - tt < low->GetVal() || tr - tt >= high->GetVal()) {
+        throw std::runtime_error("Invalid pulse timing in " + path.string());
+      }
+      data->delays.push_back(tr - tt);
+    }
+  }
+  tree->ResetBranchAddresses();
+  return data;
+}
+
+std::shared_ptr<const GroupDelays> readPreAnalysis(const InputFiles &files) {
   auto data = std::make_shared<GroupDelays>();
   for (int channel = 0; channel < 2; ++channel) {
-    TFile file(files[channel].c_str(), "READ");
-    TTree *tree = nullptr;
-    file.GetObject("Event", tree);
-    auto *low = file.Get<TParameter<int>>("SearchLow");
-    auto *high = file.Get<TParameter<int>>("SearchHigh");
-    if (file.IsZombie() || !tree ||
-        !low || !high || low->GetVal() >= high->GetVal()) {
-      throw std::runtime_error("Invalid PreAnalysis file: " + files[channel].string());
-    }
-    data->searchWindows[channel] = {low->GetVal(), high->GetVal()};
-    const auto events = tree->GetEntries();
-    if (events <= 0 || (channel && events != data->events)) {
-      throw std::runtime_error("Empty or mismatched PreAnalysis event counts");
-    }
-    data->events = events;
-    int tt = -1, tr = -1;
-    bool valid = false;
-    tree->SetBranchStatus("*", 0);
-    for (const char *branch : {"Tt", "Tr", "ValidPulse"}) {
-      tree->SetBranchStatus(branch, 1);
-    }
-    if (tree->SetBranchAddress("Tt", &tt) < 0 ||
-        tree->SetBranchAddress("Tr", &tr) < 0 ||
-        tree->SetBranchAddress("ValidPulse", &valid) < 0) {
-      throw std::runtime_error("Missing timing branches in " + files[channel].string());
-    }
-    for (Long64_t entry = 0; entry < events; ++entry) {
-      if (tree->GetEntry(entry) <= 0) {
-        throw std::runtime_error("Cannot read PreAnalysis event");
-      }
-      if (valid) {
-        if (tt < 0 || tr < 0 || tr - tt < low->GetVal() || tr - tt >= high->GetVal()) {
-          throw std::runtime_error("Invalid pulse timing in " + files[channel].string());
-        }
-        data->delays[channel].push_back(tr - tt);
-      }
-    }
-    tree->ResetBranchAddresses();
+    auto input = readChannel(files[channel]);
+    if (channel && input->events != data->events)
+      throw std::runtime_error("Mismatched PreAnalysis event counts");
+    data->events = input->events;
+    data->searchWindows[channel] = input->searchWindow;
+    data->delays[channel] = input->delays;
   }
   return data;
 }
@@ -406,5 +422,48 @@ GroupResult PulseCounter::analyze(
   }
   return {data.events, channels[0].count, channels[1].count,
           channels[0].count / channels[1].count};
+}
+TimingAnalyzer::TimingAnalyzer(const std::vector<std::filesystem::path> &files) {
+  ROOT::EnableThreadSafety();
+  std::vector<std::size_t> representatives, source(files.size());
+  for (std::size_t i = 0; i < files.size(); ++i) {
+    if (!std::filesystem::is_regular_file(files[i]))
+      throw std::runtime_error("Missing ch1 PreAnalysis input: " + files[i].string());
+    auto match = std::find_if(representatives.begin(), representatives.end(), [&](auto j) {
+      return identicalFiles(files[i], files[j]);
+    });
+    if (match == representatives.end()) { representatives.push_back(i); source[i] = i; }
+    else source[i] = *match;
+  }
+  using Extracted = std::pair<std::size_t, std::shared_ptr<const ChannelDelays>>;
+  std::array<std::future<std::vector<Extracted>>, 10> workers;
+  for (int worker = 0; worker < 10; ++worker) {
+    workers[worker] = std::async(std::launch::async, [&, worker] {
+      std::vector<Extracted> result;
+      for (auto i : representatives)
+        if (i % 10 == std::size_t(worker)) result.emplace_back(i, readChannel(files[i]));
+      return result;
+    });
+  }
+  std::vector<std::shared_ptr<const ChannelDelays>> data(files.size());
+  std::exception_ptr failure;
+  for (auto &worker : workers) {
+    try {
+      for (auto &item : worker.get()) data[item.first] = std::move(item.second);
+    } catch (...) { if (!failure) failure = std::current_exception(); }
+  }
+  if (failure) std::rethrow_exception(failure);
+  for (std::size_t i = 0; i < files.size(); ++i) cache_[files[i]] = data[source[i]];
+}
+
+TimingResult TimingAnalyzer::analyze(const std::filesystem::path &ch1,
+                                    const std::filesystem::path &figureDirectory,
+                                    const std::string &label) {
+  auto &cached = cache_[ch1];
+  if (!cached) cached = readChannel(ch1);
+  const auto &data = *cached;
+  auto channel = tts_fitting::fit(data.delays, label + "_ch1", data.events,
+                                 figureDirectory / ch1.stem());
+  return {data.events, channel};
 }
 } // namespace pulse_counting

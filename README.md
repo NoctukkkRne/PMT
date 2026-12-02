@@ -158,3 +158,38 @@ Files are saved in `data_out/figures/` as `g2PDE.pdf`
 and `g1PDE.pdf`. The extension follows `kPlotFormat`
 in `include/Parameters.h`. The program does not create the output directory.
 The example measurement is duplicated test data; its map demonstrates the plotting procedure.
+
+## TTS analysis (ch1 only)
+
+```bash
+./bin/TTSAnalysis Meas_20261111
+mkdir -p data_out/figures
+./bin/DrawTTS Meas_20261111
+```
+
+TTSAnalysis reads only `PreAnalysis/Phixxx_Thetaxxx_ch1.root`. It needs neither
+ch2 files nor a calibration dataset. Only `ValidPulse` entries enter the
+`Tr - Tt + 0.5` histogram. The original ten-parameter fit combines the main
+Gaussian (channel mode), an earlier Gaussian (high kinetic energy mode), a
+constant dark background, and an exponential late tail with its own offset
+(surface mode). The tail starts at `mu1 + 3 * sigma1`.
+The original 185–215 ns range, one-ns bins, bounds and eight initial seeds are
+configured in `Parameters.h`. The converged seed with the smallest full-window
+chi-square is selected. TTS is the main Gaussian FWHM,
+`2 * sqrt(2 * ln(2)) * sigma1`, in ns.
+Its reported fit uncertainty is the sigma uncertainty scaled by the same factor.
+No calibration subtraction or mean normalization is applied.
+Individual fit plots use a logarithmic y-axis with the smallest nonzero bin at
+10% of the panel height and the largest at 80%; set `kTTSPlotMinFraction` and
+`kTTSPlotMaxFraction` in `Parameters.h` to adjust these positions.
+
+`data_out/<dataset>/TTS/` contains `TTS.root`, `TTS.csv`, and a component fit
+plot per ready ch1 group. The model and plotting live in `src/TTSFitting.cc`. The ROOT `Measurement` tree stores `Phi`, `Theta`, `Events`,
+`TTS`, and `TTSError`. Events includes all acquisition entries.
+Inputs are read with ten workers; ROOT fitting and plotting run on the main thread.
+
+DrawTTS saves `g2TTS` (circular map) and `g1TTS` (phi markers with fit error bars)
+in `data_out/figures/`, using `kPlotFormat`. Set the absolute ns plot limits near
+the top of `DrawTTS.cc`. Both programs respect `kPhiReady`; disabled angles
+remain empty gray sectors with fixed boundaries. DrawTTS requires the figures
+directory to exist. Shared PDE/TTS map drawing lives in `src/AngularPlot.cc`.

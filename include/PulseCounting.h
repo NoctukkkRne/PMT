@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "RtypesCore.h"
+#include "TTSFitting.h"
 
 namespace pulse_counting {
 struct ChannelResult {
@@ -30,6 +31,11 @@ struct GroupResult {
   double countCh1 = 0.0;
   double countCh2 = 0.0;
   double relativePDE = 0.0; // Background-subtracted ch1 / ch2; no calibration applied.
+};
+
+struct TimingResult {
+  Long64_t events = 0;
+  tts_fitting::Result channel;
 };
 
 // Round the configured signal/sideband sigma limits to integer bin edges.
@@ -58,5 +64,17 @@ public:
 
 private:
   std::map<ChannelFiles, std::shared_ptr<const GroupDelays>> cache_;
+};
+
+struct ChannelDelays;
+class TimingAnalyzer {
+public:
+  // Read ch1 inputs with ten workers. Fits and plots run on the main thread.
+  explicit TimingAnalyzer(const std::vector<std::filesystem::path> &inputs);
+  TimingResult analyze(const std::filesystem::path &ch1,
+                       const std::filesystem::path &figureDirectory,
+                       const std::string &label);
+private:
+  std::map<std::filesystem::path, std::shared_ptr<const ChannelDelays>> cache_;
 };
 } // namespace pulse_counting
