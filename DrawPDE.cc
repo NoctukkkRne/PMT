@@ -15,7 +15,7 @@
 
 // Fractional color scale: -0.40 to 0.40 displays -40% to +40%.
 const double DeviationMin = -0.40, DeviationMax = 0.40;
-const double PhiXOffset = 0.05; // Spacing between phi curves at each PMT.
+const double PhiXOffset = 0.5; // Spacing between phi curves in degrees.
 
 void DrawPDE(const std::filesystem::path &measPath,
              const std::filesystem::path &caliPath,

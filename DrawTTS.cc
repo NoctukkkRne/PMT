@@ -12,8 +12,8 @@
 #include "TTree.h"
 
 // Absolute ch1 FWHM in ns; no normalization or calibration correction.
-const double TTSMin = 0.0, TTSMax = 8.0;
-const double PhiXOffset = 0.05;
+const double TTSMin = 1.0, TTSMax = 4.0;
+const double PhiXOffset = 0.5;
 
 int main(int argc, char **argv) {
   if (argc != 2) {

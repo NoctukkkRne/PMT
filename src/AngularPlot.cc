@@ -110,7 +110,7 @@ void draw(const std::vector<Point> &points, const std::filesystem::path &outputD
   auto *lines = new TCanvas((key + "_phi_canvas").c_str(), (name + " by phi").c_str(), 1100, 750);
   lines->SetLeftMargin(.14); lines->SetRightMargin(.25);
   lines->SetBottomMargin(.15); lines->SetTopMargin(.08);
-  auto *curves = new TMultiGraph((key + "_phi_curves").c_str(), (";Channel Id;" + axisTitle).c_str());
+  auto *curves = new TMultiGraph((key + "_phi_curves").c_str(), (";#theta;" + axisTitle).c_str());
   curves->SetBit(TObject::kCanDelete);
   auto *legend = new TLegend(.77, .40, .98, .90);
   legend->SetBit(TObject::kCanDelete);
@@ -120,7 +120,7 @@ void draw(const std::vector<Point> &points, const std::filesystem::path &outputD
   for (int i = 0; i < int(phis.size()); ++i) {
     std::map<int, const Point *> values;
     for (const auto &p : points)
-      if (p.phi == phis[i]) values[(100 - p.theta) / 10] = &p;
+      if (p.phi == phis[i]) values[p.theta] = &p;
     auto *graph = new TGraphErrors();
     graph->SetName(Form("%s_phi_%03d", key.c_str(), phis[i]));
     for (const auto &value : values) {
@@ -132,13 +132,13 @@ void draw(const std::vector<Point> &points, const std::filesystem::path &outputD
     graph->SetLineColor(colors[i % 8]); graph->SetMarkerColor(colors[i % 8]);
     graph->SetLineWidth(2); graph->SetLineStyle(1 + i / 4);
     graph->SetMarkerStyle(20 + i % 10); graph->SetMarkerSize(1.1);
-    curves->Add(graph, "P");
-    legend->AddEntry(graph, Form("#phi = %03d#circ", phis[i]), "p");
+    curves->Add(graph, "LP");
+    legend->AddEntry(graph, Form("#phi = %03d#circ", phis[i]), "lp");
   }
   curves->SetMinimum(minimum); curves->SetMaximum(maximum);
   curves->Draw("A");
-  curves->GetXaxis()->SetLimits(.5, 10.5);
-  curves->GetXaxis()->SetNdivisions(10);
+  curves->GetXaxis()->SetLimits(-5, 95);
+  curves->GetXaxis()->SetNdivisions(510);
   legend->Draw();
   lines->Modified(); lines->Update();
   const std::string extension = "." + std::string(parameters::kPlotFormat);

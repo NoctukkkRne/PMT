@@ -152,7 +152,7 @@ interpolation; gray marks missing measurements. Sector boundaries follow all
 configured phi angles, so disabled angles leave empty sectors. The plot uses `jinpingStyle`.
 
 The program saves a circular map and a second plot with one deviation curve
-per phi angle across PMT01–PMT10. Both use the same global mean normalization
+per phi angle versus theta (0–90 degrees). Both use the same global mean normalization
 and the fractional deviation limits set near the top of `DrawPDE.cc`.
 Files are saved in `data_out/figures/` as `g2PDE.pdf`
 and `g1PDE.pdf`. The extension follows `kPlotFormat`
@@ -188,7 +188,7 @@ plot per ready ch1 group. The model and plotting live in `src/TTSFitting.cc`. Th
 `TTS`, and `TTSError`. Events includes all acquisition entries.
 Inputs are read with ten workers; ROOT fitting and plotting run on the main thread.
 
-DrawTTS saves `g2TTS` (circular map) and `g1TTS` (phi markers with fit error bars)
+DrawTTS saves `g2TTS` (circular map) and `g1TTS` (phi lines and markers versus theta, with fit error bars)
 in `data_out/figures/`, using `kPlotFormat`. Set the absolute ns plot limits near
 the top of `DrawTTS.cc`. Both programs respect `kPhiReady`; disabled angles
 remain empty gray sectors with fixed boundaries. DrawTTS requires the figures
