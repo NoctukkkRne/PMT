@@ -57,6 +57,14 @@ inline constexpr int kDelayHistogramHigh = 300;
 // Gaussian amplitudes are areas, as defined by Gaus() in Function.cc.
 inline constexpr TimeWindow kTTSFitWindow{185, 215};
 inline constexpr double kTTSTailStartSigma = 3.0;
+// Adapt the legacy seeds and normalization limits to each measured histogram.
+inline constexpr bool kTTSAutoInitialize = true;
+inline constexpr double kTTSMeanHalfWidth = 3.0; // ns around the highest bin.
+inline constexpr double kTTSMainAreaMinFactor = 0.05, kTTSMainAreaMaxFactor = 3.0;
+inline constexpr double kTTSEarlyAreaMaxFactor = 2.0;
+inline constexpr double kTTSBackgroundMaxFactor = 5.0;
+inline constexpr double kTTSTailMaxPeakFactor = 1.0;
+inline constexpr double kTTSChi2Warning = 10.0; // Report poor model agreement; do not hide rows.
 // Heights of the smallest nonzero and largest bins on the logarithmic y-axis.
 inline constexpr double kTTSPlotMinFraction = 0.10;
 inline constexpr double kTTSPlotMaxFraction = 0.80;
@@ -78,10 +86,14 @@ inline constexpr std::array<std::array<double, 10>, 8> kTTSFitSeeds{{
     {8.5e4, 200.0, 0.7, 3.0e3, 0.5, 2.5, 8.0, 300.0, 12.0, 8.0},
     {8.5e4, 199.5, 0.8, 2.0e4, 1.5, 1.5, 7.0, 1.5e3, 6.0, 7.0},
 }};
-static_assert(kTTSFitWindow.low < kTTSFitWindow.high);
+static_assert(kTTSFitWindow.high - kTTSFitWindow.low > 10);
+static_assert(kTTSMeanHalfWidth > 0 && kTTSMainAreaMinFactor > 0 &&
+              kTTSMainAreaMaxFactor > kTTSMainAreaMinFactor &&
+              kTTSEarlyAreaMaxFactor > 0 && kTTSBackgroundMaxFactor > 0 &&
+              kTTSTailMaxPeakFactor > 0 && kTTSChi2Warning > 0);
 
 // Diagnostic plot ranges (ns) and fractions of the y-axis range.
-inline constexpr std::string_view kPlotFormat = "png"; // "pdf" or "png"
+inline constexpr std::string_view kPlotFormat = "pdf"; // "pdf" or "png"
 inline constexpr double kPlotTimePadding = 5.0;
 inline constexpr double kPlotPeakFraction = 0.80;
 inline constexpr double kWindowMarkerFraction = 0.20;

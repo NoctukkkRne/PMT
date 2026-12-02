@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
   try {
     const std::filesystem::path dataset = argv[1];
     if (dataset.empty() || dataset != dataset.filename() || dataset == "." || dataset == "..")
-      throw std::runtime_error("Provide a measurement dataset name, e.g. Meas_20261111");
+      throw std::runtime_error("Provide a measurement dataset name, e.g. Meas_20261123");
     const auto directory = std::filesystem::path("data_out") / dataset;
     const auto outputDirectory = directory / "TTS";
     struct Group { int phi, theta; std::string label; std::filesystem::path file; };
@@ -43,7 +43,12 @@ int main(int argc, char **argv) {
       }
     }
     pulse_counting::TimingAnalyzer analyzer(inputs);
-    struct Row { int phi = 0, theta = 0; Long64_t events = 0; double tts = 0, error = 0; };
+    struct Row {
+      int phi = 0, theta = 0;
+      Long64_t events = 0;
+      double tts = 0, error = 0, chi2 = 0;
+      int ndf = 0;
+    };
     std::vector<Row> rows;
     const double fwhmFactor = 2 * std::sqrt(2 * std::log(2.));
     for (const auto &group : groups) {
@@ -52,7 +57,8 @@ int main(int argc, char **argv) {
       const double error = fwhmFactor * result.channel.sigmaError;
       if (!std::isfinite(error) || error < 0)
         throw std::runtime_error("Invalid Gaussian width uncertainty for " + group.label);
-      rows.push_back({group.phi, group.theta, result.events, tts, error});
+      rows.push_back({group.phi, group.theta, result.events, tts, error,
+                      result.channel.chi2, result.channel.ndf});
       std::printf("%s_ch1: TTS (FWHM) = %.6f +/- %.6f ns\n", group.label.c_str(), tts, error);
     }
     std::filesystem::create_directories(outputDirectory);
@@ -65,19 +71,25 @@ int main(int argc, char **argv) {
     tree.Branch("Events", &row.events, "Events/L");
     tree.Branch("TTS", &row.tts, "TTS/D");
     tree.Branch("TTSError", &row.error, "TTSError/D");
+    tree.Branch("Chi2", &row.chi2, "Chi2/D");
+    tree.Branch("NDF", &row.ndf, "NDF/I");
     for (const auto &value : rows) {
       row = value;
       if (tree.Fill() < 0) throw std::runtime_error("Cannot fill TTS tree");
     }
     if (tree.Write() <= 0) throw std::runtime_error("Cannot write TTS tree");
     std::ofstream csv(outputDirectory / "TTS.csv");
-    csv << "Phi,Theta,Events,TTS,TTSError\n";
+    csv << "Phi,Theta,Events,TTS,TTSError,Chi2,NDF\n";
     csv.precision(17);
     for (const auto &value : rows)
       csv << value.phi << ',' << value.theta << ',' << value.events << ','
-          << value.tts << ',' << value.error << '\n';
+          << value.tts << ',' << value.error << ',' << value.chi2 << ',' << value.ndf << '\n';
     if (!csv) throw std::runtime_error("Cannot write TTS.csv");
-    std::printf("Saved %zu ch1 groups in %s\n", rows.size(), outputDirectory.c_str());
+    std::size_t poorFits = 0;
+    for (const auto &value : rows)
+      if (value.chi2 / value.ndf > parameters::kTTSChi2Warning) ++poorFits;
+    std::printf("Saved %zu ch1 groups in %s (%zu with chi2/NDF > %.1f)\n",
+                rows.size(), outputDirectory.c_str(), poorFits, parameters::kTTSChi2Warning);
   } catch (const std::exception &error) {
     std::fprintf(stderr, "TTS analysis failed: %s\n", error.what());
     return 1;

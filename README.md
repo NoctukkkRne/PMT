@@ -173,9 +173,16 @@ ch2 files nor a calibration dataset. Only `ValidPulse` entries enter the
 Gaussian (channel mode), an earlier Gaussian (high kinetic energy mode), a
 constant dark background, and an exponential late tail with its own offset
 (surface mode). The tail starts at `mu1 + 3 * sigma1`.
-The original 185–215 ns range, one-ns bins, bounds and eight initial seeds are
-configured in `Parameters.h`. The converged seed with the smallest full-window
-chi-square is selected. TTS is the main Gaussian FWHM,
+The 185–215 ns range, one-ns bins, shape bounds and eight initial seeds are
+configured in `Parameters.h`. With `kTTSAutoInitialize`, each histogram supplies
+the peak position, estimated signal area and background level used to shift
+seeds and scale normalization bounds. This avoids the old absolute limits
+pinning real-data fits at 195 ns or 500 background counts. Disable that option
+to use the original absolute limits and seeds.
+Each seed resets the minimizer steps. If a vanishing exponential amplitude
+makes its decay time unidentifiable, a failed fit is retried with that zero
+contribution fixed; NDF reflects the actual number of free parameters.
+The converged seed with the smallest full-window chi-square is selected. TTS is the main Gaussian FWHM,
 `2 * sqrt(2 * ln(2)) * sigma1`, in ns.
 Its reported fit uncertainty is the sigma uncertainty scaled by the same factor.
 No calibration subtraction or mean normalization is applied.
@@ -185,7 +192,10 @@ Individual fit plots use a logarithmic y-axis with the smallest nonzero bin at
 
 `data_out/<dataset>/TTS/` contains `TTS.root`, `TTS.csv`, and a component fit
 plot per ready ch1 group. The model and plotting live in `src/TTSFitting.cc`. The ROOT `Measurement` tree stores `Phi`, `Theta`, `Events`,
-`TTS`, and `TTSError`. Events includes all acquisition entries.
+`TTS`, `TTSError`, `Chi2`, and `NDF`. Events includes all acquisition entries.
+Fits above `kTTSChi2Warning` in chi-square per NDF are reported for inspection,
+and retained in the output; numerical convergence does not guarantee that the
+model describes an irregular background.
 Inputs are read with ten workers; ROOT fitting and plotting run on the main thread.
 
 DrawTTS saves `g2TTS` (circular map) and `g1TTS` (phi lines and markers versus theta, with fit error bars)

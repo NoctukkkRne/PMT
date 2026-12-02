@@ -4,6 +4,9 @@
 #include "jinpingStyle.h"
 
 #include <cmath>
+#include <algorithm>
+#include <cstdio>
+#include <vector>
 #include <limits>
 #include <stdexcept>
 #include "TCanvas.h"
@@ -48,11 +51,60 @@ Result fit(const std::vector<double> &delays, const std::string &label,
     model.SetParName(i, names[i]);
     model.SetParLimits(i, cfg::kTTSParameterBounds[i][0], cfg::kTTSParameterBounds[i][1]);
   }
+  const double peak = histogram.GetBinCenter(histogram.GetMaximumBin());
+  const double peakHeight = histogram.GetMaximum();
+  std::vector<double> edges;
+  for (int i = 1; i <= bins; ++i)
+    if (i <= 5 || i > bins - 5) edges.push_back(histogram.GetBinContent(i));
+  std::sort(edges.begin(), edges.end());
+  const double backgroundLevel = std::max(1., (edges[(edges.size() - 1) / 2] + edges[edges.size() / 2]) / 2.);
+  const double signalArea = std::max(peakHeight, histogram.Integral() - bins * backgroundLevel);
+  if (cfg::kTTSAutoInitialize) {
+    model.SetParLimits(0, cfg::kTTSMainAreaMinFactor * signalArea,
+                          cfg::kTTSMainAreaMaxFactor * signalArea);
+    model.SetParLimits(1, std::max(double(low), peak - cfg::kTTSMeanHalfWidth),
+                          std::min(double(high), peak + cfg::kTTSMeanHalfWidth));
+    model.SetParLimits(3, 1.e-6, cfg::kTTSEarlyAreaMaxFactor * signalArea);
+    model.SetParLimits(6, 0., cfg::kTTSBackgroundMaxFactor * backgroundLevel);
+    model.SetParLimits(7, 0., cfg::kTTSTailMaxPeakFactor * peakHeight);
+    model.SetParLimits(9, 0., cfg::kTTSBackgroundMaxFactor * backgroundLevel);
+  }
   Result result;
   result.chi2 = std::numeric_limits<double>::infinity();
   for (const auto &seed : cfg::kTTSFitSeeds) {
-    model.SetParameters(seed.data());
-    const TFitResultPtr fitted = histogram.Fit(&model, "Q0RNS");
+    // A previous retry may have fixed a vanishing tail's unidentifiable parameters.
+    for (int i : {7, 8, 9}) {
+      model.ReleaseParameter(i);
+      double upper = cfg::kTTSParameterBounds[i][1];
+      double lower = cfg::kTTSParameterBounds[i][0];
+      if (cfg::kTTSAutoInitialize && i == 7) upper = cfg::kTTSTailMaxPeakFactor * peakHeight;
+      if (cfg::kTTSAutoInitialize && i == 9) upper = cfg::kTTSBackgroundMaxFactor * backgroundLevel;
+      model.SetParLimits(i, lower, upper);
+    }
+    auto initial = seed;
+    if (cfg::kTTSAutoInitialize) {
+      initial[0] *= signalArea / 8.5e4;
+      initial[1] += peak - 200.;
+      initial[3] *= signalArea / 8.5e4;
+      initial[6] *= backgroundLevel / 5.;
+      initial[7] *= peakHeight / 3.e4;
+      initial[9] *= backgroundLevel / 5.;
+    }
+    model.SetParameters(initial.data());
+    // Do not reuse minimizer step sizes left by a previous seed.
+    const double steps[] = {.01 * signalArea, .01, .01, .01 * signalArea,
+                            .05, .05, .05 * backgroundLevel,
+                            .01 * peakHeight, .1, .05 * backgroundLevel};
+    for (int i = 0; i < 10; ++i) model.SetParError(i, steps[i]);
+    TFitResultPtr fitted = histogram.Fit(&model, "Q0RNS");
+    // If its amplitude vanishes, tau cannot be measured and makes the covariance
+    // singular. Remove only this zero contribution, then refit the same model.
+    if (int(fitted) != 0 && model.GetParameter(7) < 1.e-4 * peakHeight) {
+      model.FixParameter(7, 0.);
+      model.FixParameter(8, seed[8]);
+      if (model.GetParameter(9) < 1.e-4 * peakHeight) model.FixParameter(9, 0.);
+      fitted = histogram.Fit(&model, "Q0RNS");
+    }
     double chi2 = 0;
     for (int i = 1; i <= bins; ++i) {
       const double observed = histogram.GetBinContent(i);
@@ -61,6 +113,7 @@ Result fit(const std::vector<double> &delays, const std::string &label,
     }
     if (int(fitted) != 0 || !std::isfinite(chi2) || chi2 >= result.chi2) continue;
     result.chi2 = chi2;
+    result.ndf = bins - model.GetNumberFreeParameters();
     for (int i = 0; i < 10; ++i) {
       result.parameters[i] = model.GetParameter(i);
       result.errors[i] = model.GetParError(i);
@@ -70,11 +123,14 @@ Result fit(const std::vector<double> &delays, const std::string &label,
   model.SetParameters(result.parameters.data());
   for (int i = 0; i < 10; ++i) model.SetParError(i, result.errors[i]);
   result.mean = result.parameters[1]; result.sigma = result.parameters[2];
-  result.sigmaError = result.errors[2]; result.ndf = bins - 10;
+  result.sigmaError = result.errors[2];
   if (!std::isfinite(result.sigma) || result.sigma <= 0 ||
       !std::isfinite(result.sigmaError) || result.sigmaError < 0)
     throw std::runtime_error("Invalid TTS width for " + label);
 
+  if (result.chi2 / result.ndf > cfg::kTTSChi2Warning)
+    std::fprintf(stderr, "Poor TTS model agreement for %s: chi2/NDF = %.2f/%d\n",
+                 label.c_str(), result.chi2, result.ndf);
   jinpingStyle();
   TCanvas canvas((label + "_tts_canvas").c_str(), label.c_str(), 1400, 800);
   canvas.SetLogy();
