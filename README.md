@@ -76,8 +76,8 @@ events**, including rejected pulses, with these branches:
 
 - `Baseline`, `Tp` (global pulse minimum sample), `Vp` (pulse amplitude).
 - `Tt` (ch0 trigger sample), `Tr` (fractional pulse timing sample).
-- `ValidTrigger`, `Trigger1` (global amplitude cut), `Trigger2` (search-window
-  amplitude cut), and `ValidPulse` (all cuts and a valid timing crossing).
+- `ValidTrigger` (valid ch0 trigger) and `ValidPulse` (both amplitude cuts
+  and a valid timing crossing).
 
 Invalid times are `-1`. Ratios use `Tr - Tt` only when `ValidPulse` is true;
 the total event count still includes every entry. Search-window limits and the

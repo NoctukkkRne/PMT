@@ -130,8 +130,6 @@ void writeGroup(const std::filesystem::path &outputPrefix, const Files &files) {
       trees[ch]->Branch("Tt", &p.tt, "Tt/I");
       trees[ch]->Branch("Tr", &p.tr, "Tr/I");
       trees[ch]->Branch("ValidTrigger", &p.trigger, "ValidTrigger/O");
-      trees[ch]->Branch("Trigger1", &p.trigger1, "Trigger1/O");
-      trees[ch]->Branch("Trigger2", &p.trigger2, "Trigger2/O");
       trees[ch]->Branch("ValidPulse", &p.valid, "ValidPulse/O");
     }
     for (Long64_t entry = 0; entry < events; ++entry) {

@@ -20,11 +20,3 @@
 /.agents/
 /.aws/
 /.codex/
-
-# Retired entry points and scripts; use PreAnalysis, PDEAnalysis and DrawPDE.
-/Analysis.cc
-/CalRatio.cc
-/CalRatio_Cali.cc
-/CalRatio_Meas.cc
-/macro/DrawPDE.cc
-/script/*.sh
