@@ -88,7 +88,7 @@ int main(int argc, char **argv) {
 
     // Store one combined row per PMT group.
     std::filesystem::create_directories(outputDirectory);
-    const auto outputPath = outputDirectory / "CalRatio.root";
+    const auto outputPath = outputDirectory / "PDE.root";
     TFile output(outputPath.c_str(), "RECREATE");
     if (output.IsZombie()) {
       throw std::runtime_error("Cannot create " + outputPath.string());

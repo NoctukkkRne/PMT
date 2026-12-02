@@ -90,7 +90,7 @@ layout, timing fraction or search windows require rerunning PreAnalysis.
 
 PDE results go to `data_out/Cali_<date>/PDE/` or `data_out/Meas_<date>/PDE/`:
 
-- `CalRatio.root`: `Calibration` (10 rows) or `Measurement` (80 rows with the
+- `PDE.root`: `Calibration` (10 rows) or `Measurement` (80 rows with the
   default eight phi angles) TTree. Stored values are `Events`, `CountCh1`,
   `CountCh2`, and `RelativePDE`, plus `Theta` (degrees) and measurement `Phi` identifiers.
   `CountCh1` and `CountCh2` are background-subtracted counts.

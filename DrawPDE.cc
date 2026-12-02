@@ -74,8 +74,8 @@ int main(int argc, char **argv) {
     if (!std::filesystem::is_directory(output))
       throw std::runtime_error("Create data_out/figures before running DrawPDE");
     gROOT->SetBatch(kTRUE);
-    DrawPDE(std::filesystem::path("data_out") / measurement / "PDE/CalRatio.root",
-            std::filesystem::path("data_out") / calibration / "PDE/CalRatio.root",
+    DrawPDE(std::filesystem::path("data_out") / measurement / "PDE/PDE.root",
+            std::filesystem::path("data_out") / calibration / "PDE/PDE.root",
             output);
   } catch (const std::exception &error) {
     std::fprintf(stderr, "DrawPDE failed: %s\n", error.what());
